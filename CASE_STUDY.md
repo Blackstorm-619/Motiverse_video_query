@@ -16,7 +16,7 @@ Making LLM output trustworthy. The model put vehicle models, loss of traction an
 
 ## Result / Metrics
 
-- 83.2/90 on the hidden test set (2nd place). Claude alone scored ~75%; post-processing produced the jump.
+- 83.2/90 on the hidden test set (2nd place). Claude alone scored ~75/90; post-processing produced the jump.
 - Refactor: fixed six bugs (B1–B6), including an exclusion bug in the project's own README example, and added 90 tests.
 
 ## Next Improvements

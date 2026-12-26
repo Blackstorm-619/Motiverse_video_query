@@ -128,7 +128,7 @@ Tests cover each fix, the HTTP API, and golden end-to-end cases (`backend/tests/
 ## Key insights from the hackathon
 
 1. Prompt engineering beat embeddings for this task.
-2. Post-processing was critical: Claude alone scored ~75%; corrections brought it to 83.2.
+2. Post-processing was critical: Claude alone scored ~75/90; corrections brought it to 83.2/90.
 3. Domain knowledge mattered: traffic and collision terminology was crucial.
 
 ## What's next
