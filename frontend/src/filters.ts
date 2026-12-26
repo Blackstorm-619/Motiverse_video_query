@@ -31,6 +31,7 @@ export function valuesOf(value: unknown): string[] {
   }
   if (Array.isArray(value)) return value.map(String)
   if (value === null || value === undefined) return []
+  if (typeof value === 'object') return [JSON.stringify(value)]
   return [String(value)]
 }
 
@@ -57,6 +58,17 @@ export function filterTags(raw: unknown, final: MetadataFilter): FilterTag[] {
     }
   }
   return tags
+}
+
+/** Tags for the parser's raw output, or null when it is not a JSON object. */
+export function rawTags(raw: unknown): FilterTag[] | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  return Object.entries(raw as Record<string, unknown>).map(([key, value]) => ({
+    key,
+    values: valuesOf(value),
+    exclusion: isExclusion(value),
+    origin: 'parser',
+  }))
 }
 
 /** Cell contents as a list of display strings. */

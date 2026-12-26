@@ -11,7 +11,7 @@
 
 **2nd place, MotiveVerse AI Hackathon 2025. Score: 83.2/90 on the hidden test set.**
 
-![Query pipeline with a correction fired, beside the matching video](docs/screenshots/corrections.png)
+![Query pipeline with a correction fired, above the matching video](docs/screenshots/corrections.png)
 
 ## The problem
 
@@ -44,7 +44,7 @@ flowchart TD
 
 | Search | Exclusion filter (red) |
 |---|---|
-| ![Search screen with example queries](docs/screenshots/search.png) | ![Exclusion query with the excluded vehicles shown in red](docs/screenshots/exclusion.png) |
+| ![Search screen with example queries](docs/screenshots/search.png) | ![Exclusion query with the excluded vehicles shown in rose](docs/screenshots/exclusion.png) |
 
 ## Quickstart (Windows PowerShell)
 
