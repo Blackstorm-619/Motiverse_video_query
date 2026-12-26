@@ -1,0 +1,43 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data: only the synthetic sample is committed. Never commit the real dataset.
+data/*
+!data/sample_videos.tsv
+!data/README.md
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Browser automation artifacts
+.playwright-mcp/
+
+# Raw Playwright recordings (convert to demo.mp4 / demo.gif instead)
+docs/demos/*.webm

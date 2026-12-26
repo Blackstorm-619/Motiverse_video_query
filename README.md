@@ -1,114 +1,144 @@
-\# MotiveVerse AI Hackathon - Video Query System
+# Dashcam Video Query
 
+**Search dashcam footage in plain English: Claude turns the query into filters, domain rules fix its mistakes, and the UI shows every step.**
 
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![Claude on Bedrock](https://img.shields.io/badge/Claude-Amazon_Bedrock-D97757)
 
-\*\*2nd Place | Score: 83.2/90\*\*
+**2nd place, MotiveVerse AI Hackathon 2025. Score: 83.2/90 on the hidden test set.**
 
+![Demo: an exclusion query, then a query where a correction rule fires](docs/demos/demo.gif)
 
+*20-second demo: an exclusion query, then a query where a correction rule fires. [Watch the full-quality MP4](docs/demos/demo.mp4).*
 
-\## Problem Statement
+## The problem
 
-Parse natural language queries to retrieve dashcam videos from a 500-video dataset with pre-extracted features.
+Retrieve dashcam videos from a 500-video dataset with pre-extracted features, using natural-language queries such as:
 
+- "Show t-bone collisions but exclude silver vehicles"
+- "Vehicle loses traction in desert with clear weather"
+- "Red light violations in heavy rain"
 
+## How it works
 
-\### Example Queries
+```mermaid
+flowchart TD
+    UI["Web UI<br/>Vite + React + TypeScript"] -->|"POST /api/query"| API["FastAPI<br/>validation and structured errors"]
+    CLI["CLI<br/>video-query"] --> PIPE
+    API --> PIPE["Query pipeline"]
+    PIPE --> PARSER{"QueryParser"}
+    PARSER -->|"QUERY_PARSER=bedrock"| BEDROCK["Claude on Amazon Bedrock"]
+    PARSER -->|"QUERY_PARSER=stub"| STUB["Offline keyword parser"]
+    BEDROCK --> VALIDATE["Filter schema validation"]
+    STUB --> VALIDATE
+    VALIDATE --> CORRECT["Domain corrections<br/>5 rules"]
+    CORRECT --> FILTER["Filtering<br/>substring and color + type matching"]
+    FILTER --> DATA[("Dataset<br/>sample TSV, local TSV or S3")]
+```
 
-\- "Show t-bone collisions but exclude silver vehicles"
+1. **Parse.** Claude converts the query into a JSON metadata filter, guided by a prompt with traffic and collision domain rules and the dataset's own column values. Only allowlisted columns are sent: no driver names, GPS coordinates, timestamps or IDs.
+2. **Correct.** Five rules fix the model's systematic mistakes: vehicle model aliasing ("Kenworth T680"), loss of traction mapped to the right field, traffic signal reclassification, negation handling, and moving a hit vehicle to `objects_hit`.
+3. **Filter.** Substring and color + vehicle-type matching over the dataset, with street abbreviation handling ("Ave" and "Avenue").
 
-\- "Vehicle loses traction in desert with clear weather"  
+| Search | Correction fired (amber) | Exclusion filter (rose) |
+|---|---|---|
+| ![Search screen with example queries](docs/screenshots/search.png) | ![Query pipeline with a correction fired, above the matching video](docs/screenshots/corrections.png) | ![Exclusion query with the excluded vehicles shown in rose](docs/screenshots/exclusion.png) |
 
-\- "Red light violations in heavy rain"
+## Quickstart (Windows PowerShell)
 
+Needs Python 3.10+ and Node.js 20+. No AWS account is needed: by default the app runs on a synthetic sample with an offline parser.
 
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
 
-\## Solution Overview
+.\scripts\dev.ps1          # API on :8000 and UI on http://localhost:5173 (Ctrl+C stops both)
+```
 
+Run the checks:
 
+```powershell
+pytest                     # backend: 90 tests
+.\scripts\check.ps1        # pytest + frontend type-check/build + lint
+```
 
-\*\*Architecture:\*\* Claude LLM (AWS Bedrock) + Domain-Specific Post-Processing
+Other entry points: `video-query "Red light violations in heavy rain"` (CLI) and `video-query-api` (API only, docs at `/docs`).
 
+## Using Claude on Bedrock
 
+Copy `.env.example` to `.env` and set:
 
-\### 1. Query Parsing (Claude)
+```ini
+QUERY_PARSER=bedrock
+AWS_REGION=us-east-1
+BEDROCK_MODEL_ID=us.anthropic.claude-opus-5-6          # any model your account can invoke
+BEDROCK_FALLBACK_MODEL_ID=us.anthropic.claude-opus-4-8 # retried if the model declines; empty disables
+DATA_PATH=C:/path/to/video_features.tsv                # or S3_BUCKET + S3_KEY
+```
 
-\- Convert natural language to structured metadata filters
+AWS credentials come from the standard AWS chain (environment variables, `AWS_PROFILE`, or `~/.aws/credentials`) and are never stored in the repo. All settings are listed in [.env.example](.env.example).
 
-\- System prompt with traffic/collision domain rules
+## API
 
-\- Handles negation, vehicle descriptions, weather conditions
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/api/health` | Status, active parser and model, dataset source and size |
+| GET | `/api/examples` | Example queries for the UI |
+| POST | `/api/query` | `{"query": "...", "limit": 50}` → parser output, corrections fired, applied filter, notes, matching rows |
 
+Errors share one shape, `{"error": {"code": "...", "message": "..."}}`: 400 for a bad query, 422 for a malformed body, 502/503/504 when the model fails, is not configured, or times out. Rows never include driver names or GPS coordinates.
 
+## Engineering hardening
 
-\### 2. Error Correction (Post-Processing)
+The hackathon notebook was turned into a tested package. Six bugs were found and fixed along the way:
 
-\- Vehicle model aliasing: "Kenworth T680" matching
+| | Bug | Fix |
+|---|---|---|
+| B1 | "Exclude silver vehicles" kept a "Silver Volkswagen Atlas SUV" (the README's own example) | Exclusions use the same color + type matcher as inclusions |
+| B2 | A failed model call returned **every** row | Structured errors mapped to HTTP 502/503/504 |
+| B3 | Replies in a markdown code fence skipped all corrections | Fences are stripped before parsing |
+| B4 | Filters on unknown columns were dropped silently | Logged and returned as notes |
+| B5 | Credentials read from non-standard, case-sensitive env names | Standard AWS credential chain |
+| B6 | A filter step with zero matches dropped every column | Boolean masks keep the frame's shape |
 
-\- Traffic signal reclassification
+Tests cover each fix, the HTTP API, and golden end-to-end cases (`backend/tests/golden/cases.json`) that pin the exact corrections and row IDs for the README queries.
 
-\- Negation handling for exclusion filters
+## Repository layout
 
-\- Vehicle control disambiguation
+| Path | Contents |
+|---|---|
+| `backend/app/` | Python package: config, parsers, corrections, filtering, pipeline, CLI, FastAPI app |
+| `backend/tests/` | Unit, API and golden tests |
+| `frontend/` | Vite + React + TypeScript UI (plain CSS) |
+| `data/sample_videos.tsv` | **Synthetic** 30-row sample, generated by `scripts/make_sample_data.py` |
+| `scripts/` | `dev.ps1` (run everything), `check.ps1` (all checks) |
+| `notebooks/exploration.ipynb` | The original hackathon notebook, kept for reference |
 
+## Known limitations
 
+- **Synthetic data only.** The hackathon dataset is private and not included. The 30-row sample matches its columns but not its distribution, so results here say nothing about accuracy.
+- **Bedrock path not tested live.** It is tested against a fake client covering success, fenced replies, refusals, timeouts and credential errors, but has not been run against AWS since the refactor.
+- **Prompt changed since the hackathon.** Private columns are no longer shown to the model, and the query is wrapped in delimiter tags. This may move the 83.2/90 score slightly; it has not been re-measured.
+- **The offline parser is a keyword heuristic**, for demos and tests. It does not approximate Claude's accuracy.
+- **Local demo, not a deployment.** The API has no authentication or rate limiting.
 
-\### 3. Semantic Filtering
+## Key insights from the hackathon
 
-\- Substring + semantic matching on dataset
+1. Prompt engineering beat embeddings for this task.
+2. Post-processing was critical: Claude alone scored ~75/90; corrections brought it to 83.2/90.
+3. Domain knowledge mattered: traffic and collision terminology was crucial.
 
-\- Support for color + vehicle type matching
+## What's next
 
-\- Abbreviation handling (Ave to Avenue)
-
-
-
-\## Performance
-
-\- \*\*Score:\*\* 83.2/90 on hidden test set
-
-\- \*\*Dataset:\*\* 500 dashcam videos with metadata
-
-\- \*\*Accuracy:\*\* 92.6% on test queries
-
-
-
-\## Tech Stack
-
-\- Claude 3.5 Sonnet (AWS Bedrock API)
-
-\- Python 3.9+
-
-\- Pandas, NumPy
-
-\- Boto3 (AWS SDK)
-
-
-
-\## Files
-
-\- `problem2 (1).ipynb` - Complete working solution
-
-
-
-\## How to Run
-pip install pandas numpy boto3 python-dotenv
-Set environment variables
-export AWS_ACCESS_KEY_ID=your_key
-export AWS_SECRET_ACCESS_KEY=your_secret
-export AWS_REGION=us-east-1
-Run notebook
-jupyter notebook "problem2 (1).ipynb"
-
-## Key Insights
-1. Prompt engineering > embeddings for this task
-2. Post-processing critical — Claude alone scored ~75%, corrections brought it to 83.2%
-3. Domain knowledge matters — traffic/collision terminology was crucial
-
-## What's Next
-- Add vector embeddings for semantic search
-- Quantify correction logic effectiveness
-- Test on larger query sets
+- Re-score on the real test set with current Claude models
+- Measure how much each correction rule contributes
+- Add vector embeddings for semantic matching of free-text fields
 
 ---
 
-Built for MotiveVerse AI Hackathon 2025
+Built for the MotiveVerse AI Hackathon 2025. Case study: [CASE_STUDY.md](CASE_STUDY.md).
