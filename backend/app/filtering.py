@@ -1,20 +1,21 @@
 """Apply a metadata filter to the dataset with substring and fuzzy matching.
 
-Ported unchanged from the original notebook (``smart_semantic_filter``); the nested
-helpers are now module-level functions.
+Ported from the original notebook (``smart_semantic_filter``). The matching helpers
+are unchanged; the filter loop was fixed so exclusions use the column's own matcher
+and empty results keep their columns.
 """
 
 from __future__ import annotations
 
 import ast
 import logging
-from typing import Any
+from typing import Any, Callable
 
 import pandas as pd
 
-logger = logging.getLogger(__name__)
+from .schema import EXCLUSION_OPERATORS
 
-EXCLUSION_OPERATORS = ["$ne", "not", "$not", "exclude"]
+logger = logging.getLogger(__name__)
 
 STREET_ABBREVIATIONS = {
     "avenue": "ave",
@@ -113,89 +114,78 @@ def vehicle_color_type_match(vehicle_list_str: Any, search_pattern: str) -> bool
     return color in vehicle_str and vehicle_type in vehicle_str
 
 
+VEHICLE_COLUMNS = ("vehicles_seen_with_color", "objects_hit")
+
+Matcher = Callable[[Any, str], bool]
+
+
+def _matcher_for(column: str) -> Matcher:
+    """The comparison used for a column, for both inclusion and exclusion filters."""
+    if column in VEHICLE_COLUMNS:
+        return vehicle_color_type_match
+    if column == "street_name":
+        return street_name_match
+    return value_contains_text
+
+
+def _matches_any(series: pd.Series, values: list[Any], matcher: Matcher) -> pd.Series:
+    """Boolean mask: rows where ``matcher`` accepts at least one of ``values``.
+
+    Always returns dtype bool, even for an empty series. (An empty object-dtype mask
+    makes ``df[mask]`` select *columns*, which silently dropped every column.)
+    """
+    mask = pd.Series(False, index=series.index, dtype=bool)
+    for item in values:
+        mask |= series.map(lambda x, item=item: matcher(x, str(item))).astype(bool)
+    return mask
+
+
+def _exclusion_value(filter_value: dict[str, Any]) -> Any:
+    for op in EXCLUSION_OPERATORS:
+        if op in filter_value:
+            return filter_value[op]
+    return None
+
+
+def unknown_filter_columns(df: pd.DataFrame, metadata_filter: dict[str, Any]) -> list[str]:
+    """Filter keys that are not columns of ``df`` (they are ignored by the filter)."""
+    return [key for key in metadata_filter if key not in df.columns]
+
+
 def smart_semantic_filter(df: pd.DataFrame, metadata_filter: dict[str, Any]) -> pd.DataFrame:
     """Return the rows of ``df`` that match every entry of ``metadata_filter``.
 
     A list value matches if any item matches. A dict with ``$ne``/``not``/``$not``/``exclude``
-    removes matching rows. Keys that are not columns are skipped.
+    removes matching rows, using the same matcher as inclusion for that column. Keys that
+    are not columns are ignored with a warning (see ``unknown_filter_columns``). The
+    result always keeps all of ``df``'s columns, even when no rows match.
     """
     filtered_df = df.copy()
 
     for column, filter_value in metadata_filter.items():
-        # KNOWN BUG B4 (fix in milestone 3): unknown columns are skipped silently.
         if column not in df.columns:
+            logger.warning("Ignoring filter on unknown column %r", column)
             continue
+
+        matcher = _matcher_for(column)
+        series = filtered_df[column]
 
         if isinstance(filter_value, dict) and any(op in filter_value for op in EXCLUSION_OPERATORS):
-            exclude_value = None
-            if "$ne" in filter_value:
-                exclude_value = filter_value["$ne"]
-            elif "not" in filter_value:
-                exclude_value = filter_value["not"]
-            elif "$not" in filter_value:
-                exclude_value = filter_value["$not"]
-            elif "exclude" in filter_value:
-                exclude_value = filter_value["exclude"]
-
+            exclude_value = _exclusion_value(filter_value)
             logger.info("Applying exclusion filter: %s != %s", column, exclude_value)
-
-            col_series = filtered_df[column].fillna("").astype(str)
-
-            # KNOWN BUG B1 (fix in milestone 3): exclusion uses plain substring matching,
-            # so "Silver SUV" does not exclude "Silver Volkswagen Atlas SUV".
-            if isinstance(exclude_value, list):
-                matches_any = pd.Series(False, index=filtered_df.index)
-                for item in exclude_value:
-                    matches = col_series.apply(lambda x: value_contains_text(x, str(item)))
-                    matches_any = matches_any | matches
-
-                exclusion_mask = ~matches_any
-            else:
-                exclusion_mask = ~col_series.apply(
-                    lambda x: value_contains_text(x, str(exclude_value))
-                )
-
-            filtered_df = filtered_df[exclusion_mask]
+            excluded = exclude_value if isinstance(exclude_value, list) else [exclude_value]
+            filtered_df = filtered_df.loc[~_matches_any(series, excluded, matcher)]
             continue
 
-        if column == "road_type" and "rural" in str(filter_value).lower():
-            road_type_mask = filtered_df["road_type"].apply(
-                lambda x: value_contains_text(x, "rural")
-            )
-            location_mask = filtered_df["location"].apply(
-                lambda x: value_contains_text(x, "rural")
-            )
+        values = filter_value if isinstance(filter_value, list) else [filter_value]
 
-            combined_mask = road_type_mask | location_mask
-            filtered_df = filtered_df[combined_mask]
-        elif column == "street_name":
-            mask = filtered_df[column].apply(lambda x: street_name_match(x, str(filter_value)))
-            filtered_df = filtered_df[mask]
-        elif column == "vehicles_seen_with_color" or column == "objects_hit":
-            if isinstance(filter_value, list):
-                mask = pd.Series([False] * len(filtered_df), index=filtered_df.index)
-                for item in filter_value:
-                    item_mask = filtered_df[column].apply(
-                        lambda x: vehicle_color_type_match(x, str(item))
-                    )
-                    mask = mask | item_mask
-            else:
-                mask = filtered_df[column].apply(
-                    lambda x: vehicle_color_type_match(x, str(filter_value))
-                )
-            filtered_df = filtered_df[mask]
+        if column == "road_type" and "rural" in str(filter_value).lower():
+            # "rural" may be recorded in either road_type or location.
+            mask = _matches_any(series, ["rural"], value_contains_text)
+            if "location" in filtered_df.columns:
+                mask |= _matches_any(filtered_df["location"], ["rural"], value_contains_text)
         else:
-            if isinstance(filter_value, list):
-                mask = pd.Series([False] * len(filtered_df), index=filtered_df.index)
-                for item in filter_value:
-                    item_mask = filtered_df[column].apply(
-                        lambda x: value_contains_text(x, str(item))
-                    )
-                    mask = mask | item_mask
-            else:
-                mask = filtered_df[column].apply(
-                    lambda x: value_contains_text(x, str(filter_value))
-                )
-            filtered_df = filtered_df[mask]
+            mask = _matches_any(series, values, matcher)
+        filtered_df = filtered_df.loc[mask]
 
     return filtered_df

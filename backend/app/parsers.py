@@ -22,25 +22,33 @@ from typing import Any, Protocol
 import pandas as pd
 
 from .config import Settings
+from .errors import (
+    ParserNotConfiguredError,
+    ParserOutputError,
+    ParserRefusedError,
+    ParserTimeoutError,
+    ParserUnavailableError,
+)
 from .prompts import build_prompt, column_values_for_llm
+from .schema import extract_json_object
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class ParseResult:
-    """What a parser produced for one query."""
+    """What a parser produced for one query (before validation and corrections)."""
 
-    metadata_filter: dict[str, Any]
-    # False when the model's reply was not pure JSON and the object had to be cut out of it.
-    strict_json: bool = True
-    # Set when parsing failed; the filter is then empty.
-    error: str | None = None
+    metadata_filter: Any
     raw_text: str | None = None
 
 
 class QueryParser(Protocol):
-    """Anything that can turn a query into a raw metadata filter."""
+    """Anything that can turn a query into a raw metadata filter.
+
+    ``parse`` either returns a result or raises a ``QueryError`` subclass; it never
+    returns an empty filter to signal failure (an empty filter matches every row).
+    """
 
     name: str
 
@@ -55,10 +63,11 @@ class BedrockParser:
 
     name = "bedrock"
 
-    def __init__(self, settings: Settings, df: pd.DataFrame) -> None:
+    def __init__(self, settings: Settings, df: pd.DataFrame, client: Any = None) -> None:
+        """``client`` may be injected (tests); otherwise one is created on first use."""
         self._settings = settings
         self._column_values = column_values_for_llm(df, settings.llm_unique_values_per_column)
-        self._client: Any = None
+        self._client: Any = client
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -73,46 +82,65 @@ class BedrockParser:
                 )
             # AWS credentials are resolved by the standard AWS chain.
             self._client = anthropic.AnthropicBedrock(
-                aws_region=self._settings.aws_region, middleware=middleware or None
+                aws_region=self._settings.aws_region,
+                timeout=self._settings.bedrock_timeout_seconds,
+                max_retries=self._settings.bedrock_max_retries,
+                middleware=middleware or None,
             )
         return self._client
 
     def _call_model(self, prompt: str) -> str:
+        """Send the prompt; return the reply text or raise a ``QueryError`` subclass."""
         import anthropic
+        from botocore.exceptions import BotoCoreError
 
-        client = self._get_client()
-        # One state per request: each query is its own one-turn conversation.
-        with anthropic.BetaFallbackState():
-            response = client.beta.messages.create(
-                model=self._settings.bedrock_model_id,
-                max_tokens=self._settings.bedrock_max_tokens,
-                output_config={"effort": self._settings.bedrock_effort},
-                messages=[{"role": "user", "content": prompt}],
-            )
-        return "".join(block.text for block in response.content if block.type == "text")
+        try:
+            client = self._get_client()
+            # One state per request: each query is its own one-turn conversation.
+            with anthropic.BetaFallbackState():
+                response = client.beta.messages.create(
+                    model=self._settings.bedrock_model_id,
+                    max_tokens=self._settings.bedrock_max_tokens,
+                    output_config={"effort": self._settings.bedrock_effort},
+                    messages=[{"role": "user", "content": prompt}],
+                )
+        except anthropic.APITimeoutError as e:
+            logger.error("Bedrock call timed out: %s", e)
+            raise ParserTimeoutError("The language model did not respond in time.") from e
+        except anthropic.APIConnectionError as e:
+            logger.error("Could not reach Bedrock: %s", e)
+            raise ParserUnavailableError("Could not reach the language model.") from e
+        except anthropic.APIStatusError as e:
+            logger.error("Bedrock returned HTTP %s: %s", e.status_code, e)
+            if e.status_code in (401, 403):
+                raise ParserNotConfiguredError(
+                    "AWS credentials were rejected for the configured Bedrock model."
+                ) from e
+            raise ParserUnavailableError(
+                f"The language model returned an error (HTTP {e.status_code})."
+            ) from e
+        except BotoCoreError as e:  # missing credentials, unknown profile, bad region
+            logger.error("AWS configuration problem: %s", e)
+            raise ParserNotConfiguredError(
+                "AWS credentials for Bedrock are missing or invalid."
+            ) from e
+
+        if response.stop_reason == "refusal":
+            raise ParserRefusedError("The language model declined this query.")
+        if response.stop_reason == "max_tokens":
+            raise ParserOutputError("The language model's reply was cut off.")
+        text = "".join(block.text for block in response.content if block.type == "text")
+        if not text.strip():
+            raise ParserOutputError("The language model returned no text.")
+        return text
 
     def parse(self, query: str) -> ParseResult:
-        try:
-            claude_response = self._call_model(build_prompt(query, self._column_values))
-            try:
-                result = json.loads(claude_response)
-                return ParseResult(result.get("metadata_filter", {}), raw_text=claude_response)
-            except json.JSONDecodeError:
-                json_match = re.search(r"\{.*\}", claude_response, re.DOTALL)
-                if json_match:
-                    result = json.loads(json_match.group())
-                    return ParseResult(
-                        result.get("metadata_filter", {}),
-                        strict_json=False,
-                        raw_text=claude_response,
-                    )
-                logger.warning("Could not parse Claude response: %s", claude_response)
-                return ParseResult({}, error="unparseable model response", raw_text=claude_response)
-        except Exception as e:
-            # KNOWN BUG B2 (fix in milestone 3): the error is swallowed and the empty
-            # filter then matches every row.
-            logger.error("Error calling Bedrock: %s", e)
-            return ParseResult({}, error=str(e))
+        claude_response = self._call_model(build_prompt(query, self._column_values))
+        result = extract_json_object(claude_response)
+        if "metadata_filter" not in result:
+            logger.warning("Model reply has no metadata_filter: %s", claude_response)
+            raise ParserOutputError("The language model's reply had no metadata_filter.")
+        return ParseResult(result["metadata_filter"], raw_text=claude_response)
 
 
 # --------------------------------------------------------------------------- Stub

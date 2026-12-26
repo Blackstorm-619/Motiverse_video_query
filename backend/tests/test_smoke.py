@@ -46,7 +46,7 @@ def test_readme_queries_offline(
     assert out["parser"] == "stub"
     assert out["camera_ids"] == expected_ids
     assert out["corrections"] == expected_corrections
-    assert out["parse_error"] is None
+    assert out["notes"] == []
 
 
 def test_sample_data_is_synthetic() -> None:

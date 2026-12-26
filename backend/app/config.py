@@ -38,9 +38,21 @@ class Settings(BaseSettings):
     bedrock_fallback_model_id: str = "us.anthropic.claude-opus-4-8"
     bedrock_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     bedrock_max_tokens: int = 16000
+    # Per-attempt timeout and retry count for the model call (the SDK retries
+    # connection errors, 408/409/429 and 5xx with backoff).
+    bedrock_timeout_seconds: float = 120.0
+    bedrock_max_retries: int = 2
 
     # How many unique values per column are listed in the prompt.
     llm_unique_values_per_column: int = 100
+
+    # Longest accepted query, in characters.
+    max_query_chars: int = 300
+
+    # S3 dataset download (boto3 / botocore).
+    s3_connect_timeout_seconds: float = 5.0
+    s3_read_timeout_seconds: float = 30.0
+    s3_max_attempts: int = 3
 
 
 @lru_cache

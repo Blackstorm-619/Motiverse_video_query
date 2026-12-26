@@ -12,6 +12,7 @@ import pandas as pd
 
 from .config import get_settings
 from .data import load_dataset
+from .errors import QueryError
 from .parsers import build_parser
 from .pipeline import run_query
 
@@ -50,7 +51,14 @@ def main(argv: list[str] | None = None) -> int:
 
     dataset = load_dataset(settings)
     parser = build_parser(settings, dataset.df, args.parser)
-    result = run_query(args.query, parser, dataset.df)
+    try:
+        result = run_query(args.query, parser, dataset.df, settings.max_query_chars)
+    except QueryError as e:
+        if args.json:
+            print(json.dumps(e.to_dict(), indent=2))
+        else:
+            print(f"Error [{e.code}]: {e.message}", file=sys.stderr)
+        return 2
 
     if args.json:
         payload = {
@@ -60,7 +68,6 @@ def main(argv: list[str] | None = None) -> int:
             "raw_filter": result.raw_filter,
             "final_filter": result.final_filter,
             "corrections": result.corrections,
-            "parse_error": result.parse_error,
             "notes": result.notes,
             "count": len(result.results),
             "camera_ids": [str(i) for i in result.camera_ids],
@@ -75,8 +82,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Raw filter:  {json.dumps(result.raw_filter, default=str)}")
     print(f"Corrections: {', '.join(result.corrections) or 'none'}")
     print(f"Final:       {json.dumps(result.final_filter, default=str)}")
-    if result.parse_error:
-        print(f"Parse error: {result.parse_error}")
     for note in result.notes:
         print(f"Note:        {note}")
     print(f"IDs ({len(result.results)}): {','.join(map(str, result.camera_ids))}")
