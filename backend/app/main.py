@@ -101,6 +101,7 @@ class HealthResponse(BaseModel):
     model: str | None
     data_source: str
     data_rows: int
+    max_query_chars: int
 
 
 class Example(BaseModel):
@@ -207,6 +208,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             model=settings.bedrock_model_id if request.app.state.parser.name == "bedrock" else None,
             data_source=dataset.source,
             data_rows=len(dataset.df),
+            max_query_chars=settings.max_query_chars,
         )
 
     @app.get("/api/examples", response_model=list[Example])

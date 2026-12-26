@@ -44,6 +44,7 @@ def test_health(client: TestClient) -> None:
     assert body["parser"] == "stub"
     assert body["model"] is None
     assert body["data_rows"] == 30
+    assert body["max_query_chars"] == 300
     assert body["data_source"].startswith("synthetic sample")
 
 

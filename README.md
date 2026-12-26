@@ -52,6 +52,8 @@ Parse natural language queries to retrieve dashcam videos from a 500-video datas
 | Path | Contents |
 |---|---|
 | `backend/app/` | The query pipeline as a Python package (parser, corrections, filtering, CLI and HTTP API) |
+| `frontend/` | Vite + React + TypeScript UI (plain CSS) |
+| `scripts/` | `dev.ps1` (run backend + UI), `make_sample_data.py` |
 | `data/sample_videos.tsv` | **Synthetic** sample dataset (30 rows) so everything runs offline |
 | `notebooks/exploration.ipynb` | The original hackathon notebook, kept for reference |
 
@@ -68,6 +70,16 @@ pip install -e ".[dev]"
 # 2. Run a query offline (synthetic data + stub parser, no AWS needed)
 video-query "Show t-bone collisions but exclude silver vehicles"
 ```
+
+### Web UI
+
+Requires Node.js 20+. Starts the API and the Vite dev server together (Ctrl+C stops both):
+
+```powershell
+.\scripts\dev.ps1          # UI at http://localhost:5173
+```
+
+The UI shows each query's path through the system: parser output, corrections that fired, and the filter that was applied, beside the matching videos.
 
 ### HTTP API
 
