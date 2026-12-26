@@ -51,7 +51,7 @@ Parse natural language queries to retrieve dashcam videos from a 500-video datas
 
 | Path | Contents |
 |---|---|
-| `backend/app/` | The query pipeline as a Python package (parser, corrections, filtering, CLI) |
+| `backend/app/` | The query pipeline as a Python package (parser, corrections, filtering, CLI and HTTP API) |
 | `data/sample_videos.tsv` | **Synthetic** sample dataset (30 rows) so everything runs offline |
 | `notebooks/exploration.ipynb` | The original hackathon notebook, kept for reference |
 
@@ -68,6 +68,22 @@ pip install -e ".[dev]"
 # 2. Run a query offline (synthetic data + stub parser, no AWS needed)
 video-query "Show t-bone collisions but exclude silver vehicles"
 ```
+
+### HTTP API
+
+```powershell
+video-query-api            # http://127.0.0.1:8000, interactive docs at /docs
+```
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Status, active parser and model, dataset source and size |
+| GET | `/api/examples` | Example queries for the UI |
+| POST | `/api/query` | `{"query": "...", "limit": 50}` → raw filter, corrections applied, final filter, notes, matching rows |
+
+Errors use one shape, `{"error": {"code": "...", "message": "..."}}`, with HTTP status 400 for a bad query, 422 for a malformed body, and 502/503/504 when the language model fails, is not configured, or times out. Rows never include driver names or GPS coordinates.
+
+### Claude on Bedrock
 
 To use Claude on Bedrock with your own data, copy `.env.example` to `.env` and set:
 

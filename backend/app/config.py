@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     # Longest accepted query, in characters.
     max_query_chars: int = 300
 
+    # HTTP API. CORS_ORIGINS is a JSON list, e.g. ["http://localhost:5173"].
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # Most result rows returned by one /api/query call.
+    max_result_rows: int = 200
+
     # S3 dataset download (boto3 / botocore).
     s3_connect_timeout_seconds: float = 5.0
     s3_read_timeout_seconds: float = 30.0

@@ -226,6 +226,15 @@ RULES: list[tuple[str, Rule]] = [
 ]
 
 
+RULE_DESCRIPTIONS: dict[str, str] = {
+    "vehicle_model": "Named vehicle model routed to vehicle_name (and vehicle_year)",
+    "vehicle_control": "Loss of traction/control mapped to extra_details, not collision or surface",
+    "traffic_signal": "'Traffic signal' moved from objects_seen to road_signs",
+    "negation": "Negated collision query: kept event_type, dropped enumerated collision types",
+    "hit_vehicle": "Vehicle named in a collision query moved to objects_hit",
+}
+
+
 def apply_corrections(
     metadata_filter: MetadataFilter, query: str, df: pd.DataFrame
 ) -> tuple[MetadataFilter, list[str]]:
