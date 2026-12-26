@@ -1,110 +1,94 @@
-\# MotiveVerse AI Hackathon - Video Query System
+# MotiveVerse AI Hackathon - Video Query System
 
+**2nd Place | Score: 83.2/90**
 
-
-\*\*2nd Place | Score: 83.2/90\*\*
-
-
-
-\## Problem Statement
+## Problem Statement
 
 Parse natural language queries to retrieve dashcam videos from a 500-video dataset with pre-extracted features.
 
+### Example Queries
 
+- "Show t-bone collisions but exclude silver vehicles"
+- "Vehicle loses traction in desert with clear weather"
+- "Red light violations in heavy rain"
 
-\### Example Queries
+## Solution Overview
 
-\- "Show t-bone collisions but exclude silver vehicles"
+**Architecture:** Claude LLM (AWS Bedrock) + Domain-Specific Post-Processing
 
-\- "Vehicle loses traction in desert with clear weather"  
+### 1. Query Parsing (Claude)
 
-\- "Red light violations in heavy rain"
+- Convert natural language to structured metadata filters
+- System prompt with traffic/collision domain rules
+- Handles negation, vehicle descriptions, weather conditions
 
+### 2. Error Correction (Post-Processing)
 
+- Vehicle model aliasing: "Kenworth T680" matching
+- Traffic signal reclassification
+- Negation handling for exclusion filters
+- Vehicle control disambiguation
 
-\## Solution Overview
+### 3. Semantic Filtering
 
+- Substring + semantic matching on dataset
+- Support for color + vehicle type matching
+- Abbreviation handling (Ave to Avenue)
 
+## Performance
 
-\*\*Architecture:\*\* Claude LLM (AWS Bedrock) + Domain-Specific Post-Processing
+- **Score:** 83.2/90 on hidden test set
+- **Dataset:** 500 dashcam videos with metadata
+- **Accuracy:** 92.6% on test queries
 
+## Tech Stack
 
+- Claude on AWS Bedrock (the hackathon submission used Claude 3.5 Sonnet; the model is now configurable)
+- Python 3.10+
+- pandas, boto3, Anthropic Python SDK (Bedrock client), pydantic-settings
 
-\### 1. Query Parsing (Claude)
+## Repository Layout
 
-\- Convert natural language to structured metadata filters
+| Path | Contents |
+|---|---|
+| `backend/app/` | The query pipeline as a Python package (parser, corrections, filtering, CLI) |
+| `data/sample_videos.tsv` | **Synthetic** sample dataset (30 rows) so everything runs offline |
+| `notebooks/exploration.ipynb` | The original hackathon notebook, kept for reference |
 
-\- System prompt with traffic/collision domain rules
+The real hackathon dataset is private and is **not** in this repository. Point `DATA_PATH` (local TSV) or `S3_BUCKET`/`S3_KEY` at your own copy.
 
-\- Handles negation, vehicle descriptions, weather conditions
+## How to Run (Windows PowerShell)
 
+```powershell
+# 1. Create a virtual environment and install
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
 
+# 2. Run a query offline (synthetic data + stub parser, no AWS needed)
+video-query "Show t-bone collisions but exclude silver vehicles"
+```
 
-\### 2. Error Correction (Post-Processing)
+To use Claude on Bedrock with your own data, copy `.env.example` to `.env` and set:
 
-\- Vehicle model aliasing: "Kenworth T680" matching
+```powershell
+QUERY_PARSER=bedrock
+AWS_REGION=us-east-1
+DATA_PATH=C:/path/to/video_features.tsv   # or S3_BUCKET / S3_KEY
+```
 
-\- Traffic signal reclassification
+AWS credentials come from the standard AWS chain (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, or `~/.aws/credentials`). They are never read from code or committed.
 
-\- Negation handling for exclusion filters
-
-\- Vehicle control disambiguation
-
-
-
-\### 3. Semantic Filtering
-
-\- Substring + semantic matching on dataset
-
-\- Support for color + vehicle type matching
-
-\- Abbreviation handling (Ave to Avenue)
-
-
-
-\## Performance
-
-\- \*\*Score:\*\* 83.2/90 on hidden test set
-
-\- \*\*Dataset:\*\* 500 dashcam videos with metadata
-
-\- \*\*Accuracy:\*\* 92.6% on test queries
-
-
-
-\## Tech Stack
-
-\- Claude 3.5 Sonnet (AWS Bedrock API)
-
-\- Python 3.9+
-
-\- Pandas, NumPy
-
-\- Boto3 (AWS SDK)
-
-
-
-\## Files
-
-\- `problem2 (1).ipynb` - Complete working solution
-
-
-
-\## How to Run
-pip install pandas numpy boto3 python-dotenv
-Set environment variables
-export AWS_ACCESS_KEY_ID=your_key
-export AWS_SECRET_ACCESS_KEY=your_secret
-export AWS_REGION=us-east-1
-Run notebook
-jupyter notebook "problem2 (1).ipynb"
+On macOS/Linux, activate with `source .venv/bin/activate` instead.
 
 ## Key Insights
+
 1. Prompt engineering > embeddings for this task
 2. Post-processing critical — Claude alone scored ~75%, corrections brought it to 83.2%
 3. Domain knowledge matters — traffic/collision terminology was crucial
 
 ## What's Next
+
 - Add vector embeddings for semantic search
 - Quantify correction logic effectiveness
 - Test on larger query sets
