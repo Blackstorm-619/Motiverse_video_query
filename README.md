@@ -11,7 +11,9 @@
 
 **2nd place, MotiveVerse AI Hackathon 2025. Score: 83.2/90 on the hidden test set.**
 
-![Query pipeline with a correction fired, above the matching video](docs/screenshots/corrections.png)
+![Demo: an exclusion query, then a query where a correction rule fires](docs/demos/demo.gif)
+
+*20-second demo: an exclusion query, then a query where a correction rule fires. [Watch the full-quality MP4](docs/demos/demo.mp4).*
 
 ## The problem
 
@@ -42,9 +44,9 @@ flowchart TD
 2. **Correct.** Five rules fix the model's systematic mistakes: vehicle model aliasing ("Kenworth T680"), loss of traction mapped to the right field, traffic signal reclassification, negation handling, and moving a hit vehicle to `objects_hit`.
 3. **Filter.** Substring and color + vehicle-type matching over the dataset, with street abbreviation handling ("Ave" and "Avenue").
 
-| Search | Exclusion filter (red) |
-|---|---|
-| ![Search screen with example queries](docs/screenshots/search.png) | ![Exclusion query with the excluded vehicles shown in rose](docs/screenshots/exclusion.png) |
+| Search | Correction fired (amber) | Exclusion filter (rose) |
+|---|---|---|
+| ![Search screen with example queries](docs/screenshots/search.png) | ![Query pipeline with a correction fired, above the matching video](docs/screenshots/corrections.png) | ![Exclusion query with the excluded vehicles shown in rose](docs/screenshots/exclusion.png) |
 
 ## Quickstart (Windows PowerShell)
 
